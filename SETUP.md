@@ -41,6 +41,17 @@ Install [LocalDevVPN](https://apps.apple.com/us/app/localdevvpn/id6755608044), c
 
 On Wi‑Fi: drop a pin → **Teleport**. Then joystick / routes / GPX work; the session can continue on cellular.
 
+### No VPN: Hotspot mode
+
+New in 1.3.0. Mocus connects over the phone's own Wi‑Fi or Personal Hotspot address, so LocalDevVPN isn't needed and mobile data stays on. It needs the pairing file from a computer the iPhone trusts:
+
+1. On Windows, copy `C:\ProgramData\Apple\Lockdown\<your iPhone's UDID>.plist`. On a Mac it's in `/var/db/lockdown`.
+2. Connect the iPhone by USB. In iTunes, open the iPhone → **File Sharing** → **Mocus** → **Add File…** and pick that file. (Or import it in Settings → **Hotspot mode**.)
+3. Open Mocus. It says "Hotspot mode is ready" and moves the file out of the shared folder.
+4. Join Wi‑Fi, or turn on **Personal Hotspot**. Nobody has to join it. Then teleport.
+
+The file is a private key for your iPhone: don't post it or send it to anyone. Turn off **Connect without VPN** in Settings to go back to LocalDevVPN.
+
 ### No Wi‑Fi: Mobile data mode
 
 1. Mocus → **Settings → Connection mode → Mobile data**.

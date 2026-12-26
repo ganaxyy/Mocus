@@ -2,6 +2,8 @@
 
 > **Mongolian edition** of [ChrisMack32/Locus](https://github.com/ChrisMack32/Locus): Mongolian UI (switchable to English in Settings) and a **Mobile data** connection mode, so you can start teleporting without Wi‑Fi. Монгол заавар: [README.mn.md](README.mn.md).
 >
+> **Hotspot mode (1.3.0):** with the pairing file from a computer, Mocus teleports over Wi‑Fi or Personal Hotspot with no VPN and mobile data on. See [SETUP.md](SETUP.md#no-vpn-hotspot-mode).
+>
 > **Mobile data mode:** Settings → Connection mode → *Mobile data*. With Wi‑Fi off and LocalDevVPN on, turn mobile data **off** and tap **Connect** (iOS won't open the developer tunnel over mobile data). Then turn data back on and teleport as usual. **Stop** keeps the tunnel open. If it drops, turn data off briefly and tap **Connect** again.
 >
 > **Build without a Mac:** push to GitHub and the [Build IPA](.github/workflows/build-ipa.yml) workflow produces an unsigned `Mocus.ipa` on GitHub's macOS runners.

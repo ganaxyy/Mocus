@@ -346,6 +346,8 @@ final class SpoofSession: ObservableObject {
     func appBecameActive(pairing: PairingStore) {
         if status == .active {
             heartbeat(pairing: pairing)
+        } else if status.isDropped {
+            healthTick(pairing: pairing)
         } else if tunnelReady, simulated == nil {
             probeIdle()
         }
@@ -700,8 +702,7 @@ final class SpoofSession: ObservableObject {
         resendTimer = nil
     }
 
-    /// While dropped: retry on a growing delay (12 s → 2 min), and only when LocalDevVPN is up.
-    /// Retries are silent; the drop was announced once.
+    /// While dropped: retry on a growing delay (12 s → 2 min). Retries are silent; the drop was announced once.
     private func startHealth(pairing: PairingStore) {
         guard healthTimer == nil else { return }
         healthTimer = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in
@@ -712,7 +713,15 @@ final class SpoofSession: ObservableObject {
     }
 
     private func healthTick(pairing: PairingStore) {
-        guard status.isDropped, simulated != nil, !engineBusy, Date() >= nextRetry else { return }
+        guard status.isDropped, simulated != nil, !engineBusy else { return }
+        let access = pairing.access
+        if access.computerRecordPath != nil, !access.canReconnectAlone, !LocalDevVPN.isConnected {
+            // Nothing to connect over yet: don't let the delay grow, so it reconnects as soon as the hotspot is back.
+            retryDelay = 12
+            nextRetry = .distantPast
+            return
+        }
+        guard Date() >= nextRetry else { return }
         retryDelay = min(retryDelay * 2, 120)
         nextRetry = Date().addingTimeInterval(retryDelay)
         if stopPending {
