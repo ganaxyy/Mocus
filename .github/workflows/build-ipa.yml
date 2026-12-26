@@ -30,10 +30,16 @@ jobs:
         run: xcodebuild -version
 
       # The checked-in Locus.xcodeproj predates the new files; regenerate from project.yml.
+      # The official XcodeGen build is universal; Homebrew compiles it for 10 minutes on an Intel Mac.
       - name: Generate Xcode project
+        env:
+          VERSION: 2.49.1
+          SHA256: 85a9fc411a8d0c1679093b9cd56f6cc4d6b360758eb8a0819cc730e10730f63b
         run: |
-          brew install xcodegen
-          xcodegen generate
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/xcodegen.zip" "https://github.com/yonaskolb/XcodeGen/releases/download/$VERSION/xcodegen.zip"
+          echo "$SHA256  $RUNNER_TEMP/xcodegen.zip" | shasum -a 256 -c -
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP"
+          "$RUNNER_TEMP/xcodegen/bin/xcodegen" generate
 
       - name: Build (unsigned)
         run: |
