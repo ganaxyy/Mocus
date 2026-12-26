@@ -218,3 +218,22 @@
 "Mocus can't change your location until you pair again. On iOS 18–26 that needs a computer." = "Дахин хослуулах хүртэл Mocus байршил сольж чадахгүй. iOS 18–26 дээр үүнд компьютер хэрэгтэй.";
 "Turn mobile data back on to use the map and search, then teleport." = "Газрын зураг, хайлт ашиглахын тулд мобайл датагаа буцааж асаагаад телепорт хийнэ үү.";
 "Data is back on, so the map and search work. Stop keeps the connection, so you can teleport again any time." = "Дата асаалттай тул газрын зураг, хайлт ажиллана. «Зогсоох» дарахад холболт хадгалагдах тул хүссэн үедээ дахин телепорт хийж болно.";
+
+/* MARK: - Hotspot mode */
+"Turn on Personal Hotspot (mobile data can stay on) or join Wi‑Fi, then try again." = "Personal Hotspot-оо асаагаад (мобайл дата асаалттай байж болно) эсвэл Wi‑Fi-д холбогдоод дахин оролдоно уу.";
+"Couldn't connect without the VPN. Turn Personal Hotspot off and on and try again, or turn off “Connect without VPN” in Settings to use LocalDevVPN." = "VPN-гүйгээр холбогдож чадсангүй. Personal Hotspot-оо унтрааж асаагаад дахин оролдоно уу. Эсвэл Тохиргоо хэсэгт «VPN-гүй холбогдох»-ыг унтрааж, LocalDevVPN ашиглана уу.";
+"This iPhone rejected the computer pairing file. Connect it to the computer, tap Trust, then import the file again." = "Энэ iPhone компьютерын хослуулах файлыг зөвшөөрсөнгүй. Утсаа компьютерт холбож Trust дараад, файлаа дахин оруулна уу.";
+"That computer pairing file is incomplete. Copy it from the computer again." = "Компьютерын хослуулах файл дутуу байна. Компьютероосоо дахин хуулна уу.";
+"Hotspot mode is ready. Join Wi‑Fi or turn on Personal Hotspot, then teleport. LocalDevVPN isn't needed and mobile data can stay on." = "Hotspot горим бэлэн боллоо. Wi‑Fi-д холбогдох эсвэл Personal Hotspot-оо асаагаад телепорт хийнэ үү. LocalDevVPN хэрэггүй, мобайл дата асаалттай байж болно.";
+"Turn on Personal Hotspot" = "Personal Hotspot-оо асаана уу";
+"Turn on Personal Hotspot…" = "Personal Hotspot-оо асаана уу…";
+"Ready on Wi‑Fi" = "Wi‑Fi дээр бэлэн";
+"Ready on Personal Hotspot" = "Personal Hotspot дээр бэлэн";
+"Ready" = "Бэлэн";
+"Computer pairing file installed" = "Компьютерын хослуулах файл суулгасан";
+"No computer pairing file" = "Компьютерын хослуулах файл алга";
+"Connect without VPN" = "VPN-гүй холбогдох";
+"Import computer pairing file…" = "Компьютерын хослуулах файл оруулах…";
+"Remove computer pairing file" = "Компьютерын хослуулах файлыг устгах";
+"Hotspot mode" = "Hotspot горим";
+"Teleport with mobile data on and no VPN: turn on Personal Hotspot (nobody has to join it), or use Wi‑Fi. It needs the pairing file from a computer this iPhone trusts. On Windows it's in C:\\ProgramData\\Apple\\Lockdown, named after the iPhone's UDID. It's a private key, so don't send it to anyone." = "Мобайл датагаа унтраалгүй, VPN-гүйгээр телепорт хийнэ: Personal Hotspot-оо асаах (хэн ч холбогдох шаардлагагүй) эсвэл Wi‑Fi ашиглана. Үүнд энэ iPhone-ы итгэдэг компьютерын хослуулах файл хэрэгтэй. Windows дээр C:\\ProgramData\\Apple\\Lockdown хавтсанд iPhone-ы UDID-аар нэрлэгдсэн байдаг. Энэ бол хувийн түлхүүр тул хэнд ч бүү илгээгээрэй.";

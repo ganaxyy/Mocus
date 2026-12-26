@@ -9,11 +9,27 @@ enum TunnelConfig {
         let stored = UserDefaults.standard.string(forKey: defaultsKey)?
             .trimmingCharacters(in: .whitespacesAndNewlines)
         guard let stored, !stored.isEmpty else { return defaultIP }
-        return stored
+        // LocalDevVPN shows addresses as CIDR (`10.7.0.1/32`), so that's what gets pasted here.
+        let host = stored.split(separator: "/").first.map(String.init) ?? stored
+        return host.isEmpty ? defaultIP : host
     }
 
     static func setTargetIP(_ value: String) {
         UserDefaults.standard.set(value, forKey: defaultsKey)
+    }
+}
+
+/// Everything the engine may use to reach this iPhone's developer services.
+struct DeviceAccess: Sendable {
+    /// RPPairing file, for the tunnel through LocalDevVPN.
+    let pairingPath: String?
+    /// Pairing record made by a computer, for the VPN-free route (`DirectLink`). Nil when that's turned off.
+    let computerRecordPath: String?
+    let tunnelIP: String
+
+    /// The VPN-free route could connect right now, so a lost connection can be reopened without asking anyone.
+    var canReconnectAlone: Bool {
+        computerRecordPath != nil && LocalInterface.ready != nil
     }
 }
 

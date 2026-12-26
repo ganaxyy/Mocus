@@ -68,6 +68,14 @@ enum SpoofStatus: Equatable {
     }
 }
 
+/// What a connection attempt keeps retrying for, so the screen can ask for it.
+enum ConnectWait {
+    /// iOS won't open the developer tunnel while LocalDevVPN rides on mobile data.
+    case dataOff
+    /// The VPN-free route has no Wi‑Fi or hotspot address to use.
+    case hotspot
+}
+
 /// What the error alert offers besides OK.
 enum ErrorAction {
     case openLocalDevVPN
@@ -89,9 +97,9 @@ final class SpoofSession: ObservableObject {
     /// Tunnel open (spoofing or not). Mobile-data mode shows this as "ready".
     @Published private(set) var tunnelReady = false
     @Published var showCellularConnect = false
-    /// Opening the tunnel is retrying until mobile data goes off (iOS won't open the developer tunnel
-    /// while LocalDevVPN rides on mobile data). The status bar and checklist turn this into a prompt.
-    @Published private(set) var waitingForDataOff = false
+    /// Set while a connection attempt keeps retrying. The status bar and checklist turn it into a prompt.
+    @Published private(set) var waiting: ConnectWait?
+    var waitingForDataOff: Bool { waiting == .dataOff }
     /// Whether mobile data is on: decides if a failed connect is worth waiting on.
     private let network: NetworkStatus
 
@@ -143,7 +151,7 @@ final class SpoofSession: ObservableObject {
     // MARK: - User actions
 
     func teleport(to coordinate: CLLocationCoordinate2D, pairing: PairingStore) {
-        guard pairing.hasPairingFile else {
+        guard pairing.canConnect else {
             lastError = String(localized: "Import an RPPairing file in Settings first.", bundle: .appLanguage)
             lastErrorAction = .openSettings
             return
@@ -158,7 +166,7 @@ final class SpoofSession: ObservableObject {
     /// LocalDevVPN rides on mobile data, so it only opens with data off; afterwards data can go back on.
     /// If data is still on, keep retrying for a minute while the checklist asks the user to turn it off.
     func connectTunnel(pairing: PairingStore) {
-        guard pairing.hasPairingFile else {
+        guard pairing.canConnect else {
             lastError = String(localized: "Import an RPPairing file in Settings first.", bundle: .appLanguage)
             lastErrorAction = .openSettings
             return
@@ -167,21 +175,10 @@ final class SpoofSession: ObservableObject {
         askForNotificationsOnce()
         // No VPN pre-check: it can read "off" while LocalDevVPN works (as in the original app, just try).
         isBusy = true
-        let path = pairing.pairingPath
-        let ip = TunnelConfig.targetIP
+        let access = pairing.access
         let gen = generation
         Task {
-            let deadline = Date().addingTimeInterval(60)
-            var result = await Self.engine { LocationEngine.connect(pairingPath: path, deviceIP: ip) }
-            // Only worth waiting while mobile data is on; once waiting, keep going as data turns off.
-            while case .failure(let error) = result, error.kind == .tunnelUnreachable, Date() < deadline, gen == generation,
-                  waitingForDataOff || network.cellularOn {
-                waitingForDataOff = true
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
-                guard gen == generation else { break }
-                result = await Self.engine { LocationEngine.connect(pairingPath: path, deviceIP: ip) }
-            }
-            waitingForDataOff = false
+            let result = await retrying(for: 60, gen: gen) { LocationEngine.connect(access) }
             isBusy = false
             guard gen == generation else { return }
             switch result {
@@ -240,14 +237,47 @@ final class SpoofSession: ObservableObject {
         }
     }
 
-    /// Gives up waiting for mobile data to go off (tap on the status bar).
+    /// Gives up waiting for mobile data to go off or the hotspot to come on (tap on the status bar).
     func cancelWaiting() {
-        guard waitingForDataOff else { return }
+        guard let reason = waiting else { return }
         generation += 1
         pending = nil
-        waitingForDataOff = false
+        waiting = nil
         isBusy = false
-        status = simulated == nil ? .idle : .dropped(LocationEngineError(.tunnelUnreachable).summary)
+        let kind: LocationEngineError.Kind = reason == .hotspot ? .hotspotNeeded : .tunnelUnreachable
+        status = simulated == nil ? .idle : .dropped(LocationEngineError(kind).summary)
+    }
+
+    /// Runs `attempt`, and while it fails for something the user can fix right now, repeats it every 2 s for up
+    /// to `patience` seconds. The deadline is checked after an attempt, never before: coming back from Settings
+    /// with the hotspot on has to connect, however long that took.
+    private func retrying(
+        for patience: TimeInterval,
+        gen: Int,
+        _ attempt: @escaping @Sendable () -> Result<Void, LocationEngineError>
+    ) async -> Result<Void, LocationEngineError> {
+        let deadline = Date().addingTimeInterval(patience)
+        var result = await Self.engine(attempt)
+        while case .failure(let error) = result, Date() < deadline, gen == generation, let reason = fixable(error) {
+            waiting = reason
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            guard gen == generation else { break }
+            result = await Self.engine(attempt)
+        }
+        waiting = nil
+        return result
+    }
+
+    private func fixable(_ error: LocationEngineError) -> ConnectWait? {
+        switch error.kind {
+        case .hotspotNeeded:
+            return .hotspot
+        case .tunnelUnreachable:
+            // Only worth waiting while mobile data is on; once waiting, keep going as data turns off.
+            return waiting == .dataOff || network.cellularOn ? .dataOff : nil
+        default:
+            return nil
+        }
     }
 
     func stop(pairing: PairingStore) {
@@ -259,8 +289,7 @@ final class SpoofSession: ObservableObject {
         stopResend()
         let keep = ConnectionMode.current == .cellular
         // While dropped, Stop reopens the tunnel just to turn the spoof off.
-        let path = pairing.pairingPath
-        let ip = TunnelConfig.targetIP
+        let access = pairing.access
         let reopen = status.isDropped
         isBusy = true
         engineBusy = true
@@ -268,7 +297,7 @@ final class SpoofSession: ObservableObject {
         Task {
             let result = await Self.engine {
                 reopen
-                    ? LocationEngine.clear(keepSession: keep, reopenWith: path, deviceIP: ip)
+                    ? LocationEngine.clear(keepSession: keep, reopenWith: access)
                     : LocationEngine.clear(keepSession: keep)
             }
             isBusy = false
@@ -283,16 +312,34 @@ final class SpoofSession: ObservableObject {
                 tunnelReady = LocationEngine.isSessionActive
                 handleDrop(error, pairing: pairing)
                 lastError = String(localized: "Couldn't reach the iPhone to turn the simulated location off. Mocus turns it off as soon as the connection is back, or restart the iPhone.", bundle: .appLanguage)
-                lastErrorAction = ConnectionMode.current == .cellular ? .openCellularConnect : .openLocalDevVPN
+                lastErrorAction = connectHelp(for: pairing)
             }
         }
     }
 
+    /// The way back to a connection: nothing to open for the VPN-free route, the message says what to turn on.
+    private func connectHelp(for pairing: PairingStore) -> ErrorAction? {
+        guard !pairing.usesDirectRoute else { return nil }
+        return ConnectionMode.current == .cellular ? .openCellularConnect : .openLocalDevVPN
+    }
+
+    /// A computer pairing file just arrived.
+    func announceHotspotMode() {
+        lastError = String(localized: "Hotspot mode is ready. Join Wi‑Fi or turn on Personal Hotspot, then teleport. LocalDevVPN isn't needed and mobile data can stay on.", bundle: .appLanguage)
+        lastErrorAction = nil
+    }
+
+    /// The status bar's "turn on the hotspot" was tapped.
+    func explainHotspot() {
+        lastError = LocationEngineError(.hotspotNeeded).summary
+        lastErrorAction = nil
+    }
+
     /// Re-shows why the connection dropped (the status bar keeps it short).
-    func showDropDetails() {
+    func showDropDetails(pairing: PairingStore) {
         guard case .dropped(let reason) = status else { return }
         lastError = reason
-        lastErrorAction = ConnectionMode.current == .cellular ? .openCellularConnect : .openLocalDevVPN
+        lastErrorAction = connectHelp(for: pairing)
     }
 
     /// Back in the foreground: confirm the connection is what the screen says.
@@ -315,7 +362,7 @@ final class SpoofSession: ObservableObject {
     }
 
     func startJoystick(pairing: PairingStore) {
-        guard pairing.hasPairingFile else {
+        guard pairing.canConnect else {
             lastError = String(localized: "Import an RPPairing file in Settings first.", bundle: .appLanguage)
             lastErrorAction = .openSettings
             return
@@ -351,7 +398,7 @@ final class SpoofSession: ObservableObject {
     }
 
     func followRoute(_ coordinates: [CLLocationCoordinate2D], pairing: PairingStore) {
-        guard pairing.hasPairingFile, coordinates.count >= 2 else { return }
+        guard pairing.canConnect, coordinates.count >= 2 else { return }
         routeTask?.cancel()
         stopJoystick()
         askForNotificationsOnce()
@@ -478,25 +525,13 @@ final class SpoofSession: ObservableObject {
         let gen = generation
         let lat = coordinate.latitude
         let lon = coordinate.longitude
-        let path = pairing.pairingPath
-        let ip = TunnelConfig.targetIP
+        let access = pairing.access
         Task {
-            // A teleport that has to open the tunnel fails while LocalDevVPN rides on mobile data. Instead of
-            // an error, wait up to a minute while the status bar asks for data off, then teleport.
-            let deadline = Date().addingTimeInterval(userInitiated ? 60 : 0)
-            var result = await Self.engine {
-                LocationEngine.set(latitude: lat, longitude: lon, pairingPath: path, deviceIP: ip)
+            // Instead of an error, a teleport waits up to a minute while the status bar asks for what's missing:
+            // the hotspot on, or mobile data off when it goes through LocalDevVPN.
+            let result = await retrying(for: userInitiated ? 60 : 0, gen: gen) {
+                LocationEngine.set(latitude: lat, longitude: lon, access: access)
             }
-            while case .failure(let error) = result, error.kind == .tunnelUnreachable, Date() < deadline, gen == generation,
-                  waitingForDataOff || network.cellularOn {
-                waitingForDataOff = true
-                try? await Task.sleep(nanoseconds: 2_000_000_000)
-                guard gen == generation else { break }
-                result = await Self.engine {
-                    LocationEngine.set(latitude: lat, longitude: lon, pairingPath: path, deviceIP: ip)
-                }
-            }
-            waitingForDataOff = false
             engineBusy = false
             isBusy = false
             guard gen == generation else {
@@ -602,11 +637,10 @@ final class SpoofSession: ObservableObject {
         guard !engineBusy else { return }
         engineBusy = true
         let keep = ConnectionMode.current == .cellular
-        let path = pairing.pairingPath
-        let ip = TunnelConfig.targetIP
+        let access = pairing.access
         let gen = generation
         Task {
-            let result = await Self.engine { LocationEngine.clear(keepSession: keep, reopenWith: path, deviceIP: ip) }
+            let result = await Self.engine { LocationEngine.clear(keepSession: keep, reopenWith: access) }
             engineBusy = false
             guard gen == generation else { return }
             if case .success = result {
@@ -628,7 +662,9 @@ final class SpoofSession: ObservableObject {
         apply(next, pairing: pairing, markRecent: false, userInitiated: false)
     }
 
-    /// Keeps locationd fed while spoofing. Never dials: a dead session is a drop, handled once.
+    /// Keeps locationd fed while spoofing. Through LocalDevVPN it never dials: a dead session is a drop, handled
+    /// once. The VPN-free route needs nothing from the user to come back (say, after moving from Wi‑Fi to the
+    /// hotspot), so it reconnects first and only reports a drop if that fails.
     private func startResend(pairing: PairingStore) {
         resendTimer?.invalidate()
         resendTimer = Timer.scheduledTimer(withTimeInterval: 8, repeats: true) { [weak self] _ in
@@ -644,11 +680,10 @@ final class SpoofSession: ObservableObject {
         let gen = generation
         let lat = sim.latitude
         let lon = sim.longitude
-        let path = pairing.pairingPath
-        let ip = TunnelConfig.targetIP
+        let access = pairing.access
         Task {
             let result = await Self.engine {
-                LocationEngine.set(latitude: lat, longitude: lon, pairingPath: path, deviceIP: ip, canOpen: false)
+                LocationEngine.set(latitude: lat, longitude: lon, access: access, canOpen: access.canReconnectAlone)
             }
             engineBusy = false
             guard gen == generation else { return }

@@ -13,6 +13,7 @@ struct SettingsView: View {
     @State private var localDevVPNInstalled = LocalDevVPN.isInstalled
     @State private var showCellularConnect = false
     @State private var confirmRemovePairing = false
+    @State private var directInterface = LocalInterface.ready
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(ConnectionMode.defaultsKey) private var connectionMode: ConnectionMode = .wifi
     @AppStorage(AppLanguage.defaultsKey) private var language: AppLanguage = .mn
@@ -20,6 +21,15 @@ struct SettingsView: View {
     private var supportsOnDevicePairing: Bool {
         if #available(iOS 27.0, *) { return true }
         return false
+    }
+
+    private var directRouteStatus: LocalizedStringKey {
+        switch directInterface?.kind {
+        case .wifi: return "Ready on Wi‑Fi"
+        case .hotspot: return "Ready on Personal Hotspot"
+        case .other: return "Ready"
+        case nil: return "Turn on Personal Hotspot"
+        }
     }
 
     private var appVersion: String {
@@ -78,6 +88,34 @@ struct SettingsView: View {
                     Text(supportsOnDevicePairing
                          ? "On iOS 27, use Pair on this iPhone — no computer. Mocus advertises a pairable host; confirm the 6-digit code under Settings › Privacy & Security › Developer Mode › Pair with Host. On older iOS, import an RPPairing file from idevice_pair (not a SideStore lockdown .mobiledevicepairing). LiveContainer: enable Fix File Picker on Mocus, or use Paste / Share → LiveContainer → Mocus."
                          : "Import an RPPairing file from idevice_pair (not a SideStore lockdown .mobiledevicepairing). If the file picker fails (common in LiveContainer), enable Fix File Picker on the app, share the file into LiveContainer → Mocus, or copy the plist and use Paste.")
+                }
+
+                Section {
+                    Label {
+                        Text(pairing.hasComputerRecord ? "Computer pairing file installed" : "No computer pairing file")
+                    } icon: {
+                        Image(systemName: pairing.hasComputerRecord ? "checkmark.seal.fill" : "desktopcomputer")
+                            .foregroundStyle(pairing.hasComputerRecord ? LocusTheme.statusGood : LocusTheme.statusWarn)
+                    }
+                    if pairing.hasComputerRecord {
+                        Toggle("Connect without VPN", isOn: $pairing.prefersDirectRoute)
+                        if pairing.prefersDirectRoute {
+                            LabeledContent("Status") {
+                                Text(directRouteStatus)
+                                    .foregroundStyle(directInterface == nil ? LocusTheme.statusWarn : LocusTheme.statusGood)
+                            }
+                        }
+                    }
+                    Button("Import computer pairing file…") { showImporter = true }
+                    if pairing.hasComputerRecord {
+                        Button("Remove computer pairing file", role: .destructive) {
+                            try? pairing.removeComputerRecord()
+                        }
+                    }
+                } header: {
+                    Text("Hotspot mode")
+                } footer: {
+                    Text("Teleport with mobile data on and no VPN: turn on Personal Hotspot (nobody has to join it), or use Wi‑Fi. It needs the pairing file from a computer this iPhone trusts. On Windows it's in C:\\ProgramData\\Apple\\Lockdown, named after the iPhone's UDID. It's a private key, so don't send it to anyone.")
                 }
 
                 Section {
@@ -207,6 +245,12 @@ struct SettingsView: View {
             }
             .onAppear {
                 localDevVPNInstalled = LocalDevVPN.isInstalled
+            }
+            .task {
+                while !Task.isCancelled {
+                    directInterface = LocalInterface.ready
+                    try? await Task.sleep(nanoseconds: 2_000_000_000)
+                }
             }
             .confirmationDialog("Remove the pairing file?", isPresented: $confirmRemovePairing, titleVisibility: .visible) {
                 Button("Remove", role: .destructive) {

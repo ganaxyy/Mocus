@@ -53,7 +53,18 @@ struct RootView: View {
             Text(session.lastError ?? "")
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { session.appBecameActive(pairing: pairing) }
+            if phase == .active {
+                adoptComputerRecord()
+                session.appBecameActive(pairing: pairing)
+            }
+        }
+        .onAppear(perform: adoptComputerRecord)
+    }
+
+    /// Say it worked: the file was dropped in from a computer, so there's no other sign on the phone.
+    private func adoptComputerRecord() {
+        if pairing.adoptSharedComputerRecord() {
+            session.announceHotspotMode()
         }
     }
 
@@ -65,12 +76,16 @@ struct RootView: View {
 
 struct StatusBarView: View {
     @EnvironmentObject private var session: SpoofSession
+    @EnvironmentObject private var pairing: PairingStore
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(ConnectionMode.defaultsKey) private var connectionMode: ConnectionMode = .wifi
 
     @State private var tunnelConnected = LocalDevVPN.isConnected
+    @State private var directRouteReady = LocalInterface.ready != nil
 
     private enum Display {
+        case needHotspot
+        case waitHotspot
         case notSpoofing
         case connectVPN
         case connectCellular
@@ -80,9 +95,16 @@ struct StatusBarView: View {
     }
 
     private var display: Display {
-        if session.waitingForDataOff { return .waitDataOff }
+        switch session.waiting {
+        case .dataOff: return .waitDataOff
+        case .hotspot: return .waitHotspot
+        case nil: break
+        }
         switch session.status {
         case .idle:
+            if pairing.usesDirectRoute {
+                return directRouteReady || session.tunnelReady ? .notSpoofing : .needHotspot
+            }
             if connectionMode == .cellular {
                 return session.tunnelReady ? .cellularReady : .connectCellular
             }
@@ -103,7 +125,7 @@ struct StatusBarView: View {
         switch display {
         case .notSpoofing:
             return Color.primary.opacity(0.55)
-        case .connectVPN, .connectCellular, .waitDataOff:
+        case .connectVPN, .connectCellular, .waitDataOff, .needHotspot, .waitHotspot:
             return LocusTheme.statusWarn
         case .cellularReady:
             return LocusTheme.statusGood
@@ -124,19 +146,26 @@ struct StatusBarView: View {
         case .connectCellular: return String(localized: "Connect with mobile data", bundle: .appLanguage)
         case .cellularReady: return String(localized: "Connected — ready to teleport", bundle: .appLanguage)
         case .waitDataOff: return String(localized: "Turn mobile data off…", bundle: .appLanguage)
+        case .needHotspot: return String(localized: "Turn on Personal Hotspot", bundle: .appLanguage)
+        case .waitHotspot: return String(localized: "Turn on Personal Hotspot…", bundle: .appLanguage)
         case .status(let text): return text
         }
     }
 
     var body: some View {
         Group {
-            if session.waitingForDataOff {
+            if session.waiting != nil {
                 // Tapping gives up waiting.
                 Button(action: session.cancelWaiting) {
                     statusContent
                 }
                 .buttonStyle(.plain)
-            } else if connectionMode == .cellular {
+            } else if case .needHotspot = display {
+                Button(action: session.explainHotspot) {
+                    statusContent
+                }
+                .buttonStyle(.plain)
+            } else if connectionMode == .cellular, !pairing.usesDirectRoute {
                 // Any state opens the checklist: connect, reconnect after a drop, or disconnect.
                 Button {
                     session.showCellularConnect = true
@@ -150,7 +179,9 @@ struct StatusBarView: View {
                 }
                 .buttonStyle(.plain)
             } else if session.status.isDropped {
-                Button(action: session.showDropDetails) {
+                Button {
+                    session.showDropDetails(pairing: pairing)
+                } label: {
                     statusContent
                 }
                 .buttonStyle(.plain)
@@ -193,7 +224,7 @@ struct StatusBarView: View {
 
             Spacer(minLength: 8)
 
-            if case .waitDataOff = display {
+            if session.waiting != nil {
                 Image(systemName: "xmark.circle.fill")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -207,7 +238,11 @@ struct StatusBarView: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
-            } else if connectionMode == .cellular {
+            } else if case .needHotspot = display {
+                Image(systemName: "personalhotspot")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(LocusTheme.accent)
+            } else if connectionMode == .cellular, !pairing.usesDirectRoute {
                 Image(systemName: "antenna.radiowaves.left.and.right")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(LocusTheme.accent)
@@ -221,6 +256,7 @@ struct StatusBarView: View {
 
     private func refreshTunnel() {
         tunnelConnected = LocalDevVPN.isConnected
+        directRouteReady = LocalInterface.ready != nil
     }
 }
 
@@ -332,8 +368,8 @@ struct BottomControlsView: View {
                         .accessibilityLabel("Stop")
                     }
                     Button {
-                        // While waiting for mobile data to go off, this button cancels the wait.
-                        if session.waitingForDataOff {
+                        // While waiting for the hotspot, or for mobile data to go off, this cancels the wait.
+                        if session.waiting != nil {
                             session.cancelWaiting()
                             return
                         }
@@ -344,7 +380,7 @@ struct BottomControlsView: View {
                         }
                         session.teleport(to: pin, pairing: pairing)
                     } label: {
-                        Text(session.waitingForDataOff ? LocalizedStringKey("Cancel") : LocalizedStringKey("Teleport"))
+                        Text(session.waiting != nil ? LocalizedStringKey("Cancel") : LocalizedStringKey("Teleport"))
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(.black)
                             .frame(minWidth: 96)
@@ -354,7 +390,7 @@ struct BottomControlsView: View {
                             .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
-                    .disabled(session.isBusy && !session.waitingForDataOff)
+                    .disabled(session.isBusy && session.waiting == nil)
                 }
             }
         }

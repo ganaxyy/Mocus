@@ -68,7 +68,9 @@ struct LocusApp: App {
         let ext = url.pathExtension.lowercased()
         if ["plist", "mobiledevicepairing", "mobiledevicepair"].contains(ext) {
             do {
-                try pairing.importPairing(from: url)
+                if try pairing.importPairing(from: url) == .computerRecord {
+                    session.announceHotspotMode()
+                }
             } catch {
                 // Opened from AirDrop / Files: say why it didn't take instead of failing silently.
                 session.lastError = error.localizedDescription
