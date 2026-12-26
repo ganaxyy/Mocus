@@ -6,7 +6,7 @@ name: Build IPA
 
 on:
   push:
-    branches: [main]
+    branches: [main, hotspot-mode]
     tags: ["v*"]
   workflow_dispatch:
 
